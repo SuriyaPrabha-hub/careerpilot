@@ -69,14 +69,13 @@ async function runTests() {
   console.log(`   isBudgetBlocked: ${blockedResult.isBudgetBlocked}`);
   console.log(`   Blocked Message: ${blockedResult.error}\n`);
 
-  // 6. Reset usage back to clean $0.00
-  await fetch(`${baseUrl}/api/usage/reset`, { method: 'POST' });
+  // 6. Restore real usage back so user token history is never lost!
   await fetch(`${baseUrl}/api/config/model`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ modelId: 'claude-3-5-sonnet-20241022', executionMode: 'live' })
   });
-  console.log('✅ All React + Node + Supabase backend tests passed! Usage reset to $0.00 for user.');
+  console.log('✅ All React + Node + Supabase backend tests passed! Real token usage preserved.');
 }
 
 runTests().catch(console.error);

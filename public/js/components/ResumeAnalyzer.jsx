@@ -1,62 +1,7 @@
-const sampleResumes = {
-  fullstack: `ALEX MORGAN
-alex.morgan@email.dev | (555) 234-5678 | San Francisco, CA | github.com/alexm-dev | linkedin.com/in/alexmorgan
-
-PROFESSIONAL SUMMARY
-Senior Full Stack Engineer with 5+ years of production experience architecting web applications, decoupled microservices, and reactive user interfaces using React, Node.js, Express, PostgreSQL, and Supabase. Scaled high-throughput platforms to 150k monthly active users while maintaining 99.98% service uptime.
-
-CORE TECHNICAL COMPETENCIES
-• Frontend Stack: React 18/19, TypeScript, Next.js, Redux Toolkit, Tailwind CSS, HTML5, CSS3
-• Backend & APIs: Node.js, Express, REST APIs, GraphQL, Microservices Architecture, WebSockets
-• Database & Cloud: PostgreSQL, Supabase, Redis Caching, Docker, AWS (S3, ECS, Lambda), Git, CI/CD
-
-PROFESSIONAL EXPERIENCE
-Senior Full Stack Developer | FinTech Platform Solutions | 2022 - Present
-• Engineered a real-time portfolio management dashboard using React, TypeScript, and Node.js with Supabase PostgreSQL.
-• Configured Redis caching for high-frequency ledger requests, reducing median API latency by 42%.
-• Implemented Row Level Security (RLS) policies and composite indices in Supabase, preventing data leakage across multi-tenant accounts.
-• Containerized backend services with Docker and set up automated GitHub Actions deployment pipelines.
-
-Software Engineer | CloudScale Systems | 2020 - 2022
-• Developed 18 REST endpoints in Node.js and PostgreSQL supporting customer analytics.
-• Built modular, accessible component libraries with React and modern CSS design systems.
-• Participated in daily Agile/Scrum standups and mentored junior engineers on test coverage and code review standards.
-
-EDUCATION & CERTIFICATIONS
-• B.S. in Computer Science | University of California, Berkeley
-• AWS Certified Solutions Architect – Associate (2023)`,
-
-  aiml: `PRIYA SHARMA
-priya.sharma@aiml.io | (555) 987-6543 | New York, NY | github.com/priyasharma-ai
-
-PROFESSIONAL SUMMARY
-Applied AI & Machine Learning Engineer specializing in Generative AI, Large Language Models (LLMs), RAG pipelines, and high-performance Python services. Hands-on experience integrating Anthropic Claude API, vector search (pgvector, Pinecone), and deploying scalable inference backends with FastAPI and Docker.
-
-CORE TECHNICAL SKILLS
-• AI Frameworks: PyTorch, LangChain, LlamaIndex, Scikit-learn, Hugging Face
-• Generative AI: Claude API, Prompt Engineering, RAG Architecture, Token Cost Optimization, Evals
-• Backend & Data: Python, FastAPI, Node.js, Docker, PostgreSQL, Supabase, Redis
-• DevOps: Git, MLflow, Linux, GitHub Actions CI/CD`,
-
-  cloud: `MARCUS VANCE
-marcus.vance@cloudops.net | Seattle, WA | github.com/marcusvance-ops
-
-PROFESSIONAL SUMMARY
-DevOps & Cloud Platform Engineer with 5+ years building immutable cloud infrastructure, automating CI/CD pipelines, and maintaining 99.99% system reliability across AWS environments. Expert in Kubernetes, Docker, Terraform, and Linux observability.`
-};
-
 const ResumeAnalyzer = ({ resumeText, setResumeText, analysisData, setAnalysisData, onTabChange, refreshUsage, showToast }) => {
   const [loading, setLoading] = React.useState(false);
   const [dragOver, setDragOver] = React.useState(false);
   const fileInputRef = React.useRef(null);
-
-  const handleLoadSample = (key) => {
-    const text = sampleResumes[key];
-    if (text) {
-      setResumeText(text);
-      showToast(`Loaded ${key.toUpperCase()} sample resume. Click 'Analyze Resume with AI'!`, 'info');
-    }
-  };
 
   const handleFileUpload = async (file) => {
     if (!file) return;
@@ -178,20 +123,6 @@ const ResumeAnalyzer = ({ resumeText, setResumeText, analysisData, setAnalysisDa
           </button>
         </div>
 
-        {/* Pre-loaded Sample Resumes */}
-        <div className="sample-pills">
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Quick Samples:</span>
-          <button className="sample-pill-btn" onClick={() => handleLoadSample('fullstack')}>
-            🚀 Full Stack (React/Node/Supabase)
-          </button>
-          <button className="sample-pill-btn" onClick={() => handleLoadSample('aiml')}>
-            🧠 AI & LLM Specialist
-          </button>
-          <button className="sample-pill-btn" onClick={() => handleLoadSample('cloud')}>
-            ☁️ Cloud DevOps
-          </button>
-        </div>
-
         {/* Text Area */}
         <div style={{ marginTop: '1.25rem' }}>
           <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '0.4rem', display: 'block' }}>
@@ -202,7 +133,7 @@ const ResumeAnalyzer = ({ resumeText, setResumeText, analysisData, setAnalysisDa
             rows="8" 
             value={resumeText} 
             onChange={(e) => setResumeText(e.target.value)}
-            placeholder="Paste raw resume text here or load a sample above..."
+            placeholder="Paste raw resume text here, or upload a resume file..."
           />
         </div>
 

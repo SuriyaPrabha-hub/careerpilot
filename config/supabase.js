@@ -5,7 +5,8 @@
 
 const { createClient } = require('@supabase/supabase-js');
 
-const supabaseUrl = process.env.SUPABASE_URL || '';
+const rawUrl = process.env.SUPABASE_URL || '';
+const supabaseUrl = rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || '';
 
 const isRealSupabaseConfigured = Boolean(
@@ -100,6 +101,37 @@ const SupabaseService = {
       return { data, error };
     } catch (e) {
       return { error: e.message };
+    }
+  },
+
+  async saveJobMatches(matches) {
+    if (!this.isConfigured() || !Array.isArray(matches)) return { local: true };
+    try {
+      const records = matches.map(m => ({
+        job_title: m.title || m.jobTitle || 'Role',
+        company: m.company || 'Tech Company',
+        match_percentage: m.matchPercentage || m.score || 0,
+        fit_badge: m.fitBadge || 'Matched',
+        matched_skills: m.matchedSkills || [],
+        missing_skills: m.missingSkills || [],
+        tailoring_recommendation: m.tailoringAdvice || m.tailoringRecommendation || '',
+        created_at: new Date().toISOString()
+      }));
+      const { data, error } = await supabase.from('job_matches').insert(records);
+      return { data, error };
+    } catch (e) {
+      return { error: e.message };
+    }
+  },
+
+  async ping() {
+    if (!this.isConfigured()) return { connected: false, message: 'Supabase not configured' };
+    try {
+      const { data, error } = await supabase.from('api_usage_logs').select('id').limit(1);
+      if (error) throw error;
+      return { connected: true, sample: data };
+    } catch (e) {
+      return { connected: false, error: e.message };
     }
   }
 };

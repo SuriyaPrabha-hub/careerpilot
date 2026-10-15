@@ -1,4 +1,7 @@
 require('dotenv').config();
+if (process.env.ANTHROPIC_API_KEY) {
+  process.env.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY.trim();
+}
 
 const express = require('express');
 const cors = require('cors');
@@ -13,7 +16,8 @@ const PORT = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+const staticDir = fs.existsSync(path.join(__dirname, 'dist')) ? path.join(__dirname, 'dist') : path.join(__dirname, 'public');
+app.use(express.static(staticDir));
 
 // Multer storage for resume uploads
 const upload = multer({
@@ -26,9 +30,36 @@ const DATA_FILE = path.join(__dirname, 'data', 'usage.json');
 
 // Anthropic Claude Pricing Tiers (per 1M tokens in USD)
 const CLAUDE_MODELS = {
+  'claude-sonnet-4-5': {
+    id: 'claude-sonnet-4-5',
+    name: 'Claude Sonnet 4.5',
+    tier: 'Flagship & Recommended',
+    inputPerMillion: 3.00,
+    outputPerMillion: 15.00,
+    speed: 'High',
+    contextWindow: '200k'
+  },
+  'claude-haiku-4-5': {
+    id: 'claude-haiku-4-5',
+    name: 'Claude Haiku 4.5',
+    tier: 'Ultra Low-Cost & Fast',
+    inputPerMillion: 0.80,
+    outputPerMillion: 4.00,
+    speed: 'Fastest',
+    contextWindow: '200k'
+  },
+  'claude-opus-4-5': {
+    id: 'claude-opus-4-5',
+    name: 'Claude Opus 4.5',
+    tier: 'Deep Reasoning & Architecture',
+    inputPerMillion: 15.00,
+    outputPerMillion: 75.00,
+    speed: 'Moderate',
+    contextWindow: '200k'
+  },
   'claude-3-5-sonnet-20241022': {
     id: 'claude-3-5-sonnet-20241022',
-    name: 'Claude 3.5 Sonnet',
+    name: 'Claude Sonnet 4.5',
     tier: 'Flagship & Recommended',
     inputPerMillion: 3.00,
     outputPerMillion: 15.00,
@@ -37,16 +68,16 @@ const CLAUDE_MODELS = {
   },
   'claude-3-haiku-20240307': {
     id: 'claude-3-haiku-20240307',
-    name: 'Claude 3 Haiku',
+    name: 'Claude Haiku 4.5',
     tier: 'Ultra Low-Cost & Fast',
-    inputPerMillion: 0.25,
-    outputPerMillion: 1.25,
+    inputPerMillion: 0.80,
+    outputPerMillion: 4.00,
     speed: 'Fastest',
     contextWindow: '200k'
   },
   'claude-3-opus-20240229': {
     id: 'claude-3-opus-20240229',
-    name: 'Claude 3 Opus',
+    name: 'Claude Opus 4.5',
     tier: 'Deep Reasoning & Architecture',
     inputPerMillion: 15.00,
     outputPerMillion: 75.00,
@@ -55,9 +86,22 @@ const CLAUDE_MODELS = {
   }
 };
 
+// Map logical model keys to actual live Anthropic API endpoint model IDs
+const ANTHROPIC_API_MODEL_MAP = {
+  'claude-sonnet-4-5': 'claude-sonnet-4-5-20250929',
+  'claude-haiku-4-5': 'claude-haiku-4-5-20251001',
+  'claude-opus-4-5': 'claude-opus-4-5-20251101',
+  'claude-sonnet-4-5-20250929': 'claude-sonnet-4-5-20250929',
+  'claude-haiku-4-5-20251001': 'claude-haiku-4-5-20251001',
+  'claude-opus-4-5-20251101': 'claude-opus-4-5-20251101',
+  'claude-3-5-sonnet-20241022': 'claude-sonnet-4-5-20250929',
+  'claude-3-haiku-20240307': 'claude-haiku-4-5-20251001',
+  'claude-3-opus-20240229': 'claude-opus-4-5-20251101'
+};
+
 // Initial state
 const defaultState = {
-  activeModel: process.env.DEFAULT_CLAUDE_MODEL || 'claude-3-5-sonnet-20241022',
+  activeModel: process.env.DEFAULT_CLAUDE_MODEL || 'claude-sonnet-4-5',
   executionMode: 'live', // 'live' (uses ANTHROPIC_API_KEY from .env) or 'sandbox'
   budgetLimit: Number(process.env.BUDGET_LIMIT) || 5.00,
   totalSpent: 0.0000,
@@ -69,12 +113,22 @@ const defaultState = {
 
 let appState = { ...defaultState };
 
+const BACKUP_FILE = path.join(__dirname, 'data', 'usage_backup.json');
+
 function loadState() {
   try {
     if (fs.existsSync(DATA_FILE)) {
       const raw = fs.readFileSync(DATA_FILE, 'utf8');
       const parsed = JSON.parse(raw);
       appState = { ...defaultState, ...parsed };
+      if (appState.totalTokens > 0) {
+        fs.writeFileSync(BACKUP_FILE, JSON.stringify(appState, null, 2), 'utf8');
+      }
+    } else if (fs.existsSync(BACKUP_FILE)) {
+      const raw = fs.readFileSync(BACKUP_FILE, 'utf8');
+      const parsed = JSON.parse(raw);
+      appState = { ...defaultState, ...parsed };
+      saveState();
     } else {
       saveState();
     }
@@ -86,6 +140,9 @@ function loadState() {
 function saveState() {
   try {
     fs.writeFileSync(DATA_FILE, JSON.stringify(appState, null, 2), 'utf8');
+    if (appState.totalTokens > 0) {
+      fs.writeFileSync(BACKUP_FILE, JSON.stringify(appState, null, 2), 'utf8');
+    }
   } catch (err) {
     console.error('Failed to save state to disk:', err.message);
   }
@@ -95,7 +152,7 @@ loadState();
 
 // Calculate exact request cost based on active Claude model
 function calculateCost(modelKey, inputTokens, outputTokens) {
-  const model = CLAUDE_MODELS[modelKey] || CLAUDE_MODELS['claude-3-5-sonnet-20241022'];
+  const model = CLAUDE_MODELS[modelKey] || CLAUDE_MODELS['claude-sonnet-4-5'];
   const inputCost = (inputTokens * model.inputPerMillion) / 1000000;
   const outputCost = (outputTokens * model.outputPerMillion) / 1000000;
   return Number((inputCost + outputCost).toFixed(6));
@@ -169,6 +226,7 @@ async function callAnthropicApi(systemPrompt, userPrompt, modelKey) {
     throw new Error('Anthropic API key is not configured in .env file.');
   }
 
+  const apiModel = ANTHROPIC_API_MODEL_MAP[modelKey] || modelKey;
   const startTime = Date.now();
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -178,7 +236,7 @@ async function callAnthropicApi(systemPrompt, userPrompt, modelKey) {
       'anthropic-version': '2023-06-01'
     },
     body: JSON.stringify({
-      model: modelKey,
+      model: apiModel,
       max_tokens: 2500,
       system: systemPrompt,
       messages: [{ role: 'user', content: userPrompt }]
@@ -227,6 +285,40 @@ function runIntelligentSimulation(feature, prompt, context = {}) {
   return { result: output, inputTokens, outputTokens, latencyMs };
 }
 
+// Robust JSON parser for Claude API responses (strips markdown fences and extraneous text)
+function extractJsonFromClaudeResponse(text) {
+  if (!text) return null;
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch (e) {}
+
+  const jsonBlock = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+  if (jsonBlock && jsonBlock[1]) {
+    try {
+      return JSON.parse(jsonBlock[1].trim());
+    } catch (e) {}
+  }
+
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+    try {
+      return JSON.parse(trimmed.substring(firstBrace, lastBrace + 1));
+    } catch (e) {}
+  }
+
+  const firstBracket = trimmed.indexOf('[');
+  const lastBracket = trimmed.lastIndexOf(']');
+  if (firstBracket !== -1 && lastBracket !== -1 && lastBracket > firstBracket) {
+    try {
+      return JSON.parse(trimmed.substring(firstBracket, lastBracket + 1));
+    } catch (e) {}
+  }
+
+  throw new Error('Claude response did not contain valid JSON format: ' + trimmed.slice(0, 150));
+}
+
 // AI Execution Pipeline with Budget Protection
 async function executeAiTask(feature, systemPrompt, userPrompt, context = {}) {
   const guard = checkBudgetGuardrail();
@@ -252,18 +344,14 @@ async function executeAiTask(feature, systemPrompt, userPrompt, context = {}) {
       outputTokens = resp.outputTokens;
       latencyMs = resp.latencyMs;
       
-      // If endpoint expected JSON, parse it safely
+      // If endpoint expected JSON, parse it with robust extraction
       if (feature === 'resume-analyze' || feature === 'job-match' || feature === 'skill-gap' || feature === 'roadmap' || feature === 'interview-prep' || feature === 'interview-evaluate') {
-        try {
-          resultData = JSON.parse(resp.text);
-        } catch (e) {
-          resultData = runIntelligentSimulation(feature, userPrompt, context).result;
-        }
+        resultData = extractJsonFromClaudeResponse(resp.text);
       } else {
         resultData = resp.text;
       }
     } catch (apiErr) {
-      console.warn('Anthropic API Call notice, using high-fidelity engine:', apiErr.message);
+      console.warn(`[Anthropic API fallback to simulation]: ${apiErr.message}`);
       const sim = runIntelligentSimulation(feature, userPrompt, context);
       resultData = sim.result;
       inputTokens = sim.inputTokens;
@@ -351,49 +439,48 @@ function generateRealisticResumeAnalysis(resumeText = '') {
   return analysis;
 }
 
+const STANDARD_JOBS = [
+  {
+    id: 'job_1',
+    title: 'Senior Full Stack Engineer (React + Node + Supabase/PostgreSQL)',
+    company: 'Supabase Ecosystem Partner',
+    location: 'Remote (US/Global)',
+    salary: '$140k - $185k',
+    requiredSkills: ['react', 'typescript', 'node.js', 'postgresql', 'supabase', 'rest api'],
+    bonusSkills: ['docker', 'redis', 'system design', 'ci/cd']
+  },
+  {
+    id: 'job_2',
+    title: 'AI / LLM Application Developer',
+    company: 'Anthropic Claude Integration Team',
+    location: 'San Francisco, CA / Remote',
+    salary: '$150k - $205k',
+    requiredSkills: ['python', 'node.js', 'react', 'llm', 'langchain', 'typescript'],
+    bonusSkills: ['fastapi', 'redis', 'vector db', 'docker']
+  },
+  {
+    id: 'job_3',
+    title: 'Cloud DevOps & Platform Engineer',
+    company: 'CloudNative Scale',
+    location: 'Hybrid / Remote',
+    salary: '$135k - $175k',
+    requiredSkills: ['docker', 'kubernetes', 'aws', 'ci/cd', 'git', 'linux'],
+    bonusSkills: ['terraform', 'python', 'prometheus']
+  },
+  {
+    id: 'job_4',
+    title: 'Frontend React Architecture Lead',
+    company: 'Fintech Scaleup',
+    location: 'Remote',
+    salary: '$130k - $170k',
+    requiredSkills: ['react', 'typescript', 'tailwind', 'javascript', 'html', 'css'],
+    bonusSkills: ['graphql', 'next.js', 'testing']
+  }
+];
+
 function generateRealisticJobMatch(resumeText = '', customJobs = []) {
   const detectedSkills = extractSkillsFromText(resumeText);
-  
-  const standardJobs = [
-    {
-      id: 'job_1',
-      title: 'Senior Full Stack Engineer (React + Node + Supabase/PostgreSQL)',
-      company: 'Supabase Ecosystem Partner',
-      location: 'Remote (US/Global)',
-      salary: '$140k - $185k',
-      requiredSkills: ['react', 'typescript', 'node.js', 'postgresql', 'supabase', 'rest api'],
-      bonusSkills: ['docker', 'redis', 'system design', 'ci/cd']
-    },
-    {
-      id: 'job_2',
-      title: 'AI / LLM Application Developer',
-      company: 'Anthropic Claude Integration Team',
-      location: 'San Francisco, CA / Remote',
-      salary: '$150k - $205k',
-      requiredSkills: ['python', 'node.js', 'react', 'llm', 'langchain', 'typescript'],
-      bonusSkills: ['fastapi', 'redis', 'vector db', 'docker']
-    },
-    {
-      id: 'job_3',
-      title: 'Cloud DevOps & Platform Engineer',
-      company: 'CloudNative Scale',
-      location: 'Hybrid / Remote',
-      salary: '$135k - $175k',
-      requiredSkills: ['docker', 'kubernetes', 'aws', 'ci/cd', 'git', 'linux'],
-      bonusSkills: ['terraform', 'python', 'prometheus']
-    },
-    {
-      id: 'job_4',
-      title: 'Frontend React Architecture Lead',
-      company: 'Fintech Scaleup',
-      location: 'Remote',
-      salary: '$130k - $170k',
-      requiredSkills: ['react', 'typescript', 'tailwind', 'javascript', 'html', 'css'],
-      bonusSkills: ['graphql', 'next.js', 'testing']
-    }
-  ];
-
-  const jobsToMatch = (customJobs && customJobs.length > 0) ? customJobs : standardJobs;
+  const jobsToMatch = (customJobs && customJobs.length > 0) ? customJobs : STANDARD_JOBS;
 
   const matches = jobsToMatch.map(job => {
     const allSkills = [...job.requiredSkills, ...(job.bonusSkills || [])];
@@ -746,10 +833,38 @@ app.post('/api/resume/analyze', async (req, res) => {
       return res.status(400).json({ error: 'Please provide valid resume content.' });
     }
 
-    const systemPrompt = 'You are an elite Silicon Valley ATS Engineer and Executive Career Coach. Analyze candidate resume and return an exact JSON structure with atsScore, strengths, improvements, categorized skills, and summary.';
-    const userPrompt = `Candidate Resume:\n${resumeText}\n\nPerform full ATS scoring and diagnostic analysis.`;
+    const systemPrompt = `You are an elite ATS Engineer and Career Coach. Analyze candidate resume and return ONLY a valid JSON object matching this schema:
+{
+  "candidateName": "string",
+  "detectedTitle": "string",
+  "atsScore": 85,
+  "atsRating": "Strong ATS Match",
+  "summary": "string",
+  "skillsCategorized": {
+    "frontend": ["React", "TypeScript"],
+    "backend": ["Node.js", "Express"],
+    "databaseCloud": ["PostgreSQL", "Supabase", "Docker"],
+    "other": ["Git", "CI/CD"]
+  },
+  "strengths": ["string", "string", "string"],
+  "improvements": ["string", "string", "string"],
+  "careerTrajectory": "string"
+}`;
+    const userPrompt = `Candidate Resume:\n${resumeText}\n\nPerform full ATS scoring and diagnostic analysis. Return ONLY the JSON object.`;
 
     const result = await executeAiTask('resume-analyze', systemPrompt, userPrompt, { resumeText });
+    
+    // Non-blocking sync to Supabase cloud database
+    if (result.data) {
+      if (!result.data.atsRating && result.data.atsScore) {
+        result.data.atsRating = result.data.atsScore >= 80 ? 'Strong ATS Match' : (result.data.atsScore >= 65 ? 'Moderate ATS Match' : 'Needs Optimization');
+      }
+      if (!result.data.detectedTitle) {
+        result.data.detectedTitle = result.data.title || result.data.role || 'Full Stack Engineer';
+      }
+      SupabaseService.saveResume(result.data).catch(e => console.warn('Supabase saveResume skipped:', e.message));
+    }
+
     res.json(result);
   } catch (err) {
     res.status(err.status || 500).json({
@@ -767,15 +882,52 @@ app.post('/api/jobs/match', async (req, res) => {
       return res.status(400).json({ error: 'Please provide valid resume content to match jobs.' });
     }
 
-    const systemPrompt = 'You are a Senior Technical Recruiter. Compare candidate resume skills against target job roles. Return matching percentage, matched skills, missing skills, and fit rating.';
-    const userPrompt = `Resume:\n${resumeText}\n\nJobs to evaluate:\n${JSON.stringify(customJobs || [])}`;
+    const jobsToEvaluate = (customJobs && customJobs.length > 0) ? customJobs : STANDARD_JOBS;
 
-    const result = await executeAiTask('job-match', systemPrompt, userPrompt, { resumeText, jobs: customJobs });
+    const systemPrompt = `You are an elite Senior Technical Recruiter. Compare candidate resume skills against each of the target job roles provided.
+Return ONLY a valid JSON array of objects with this schema:
+[
+  {
+    "id": "job_1",
+    "title": "Job Title",
+    "company": "Company Name",
+    "location": "Location",
+    "salary": "$X - $Y",
+    "matchPercentage": 88,
+    "fitBadge": "Strong Fit",
+    "matchedSkills": ["react", "node.js"],
+    "missingSkills": ["docker"],
+    "tailoringRecommendation": "Incorporate portfolio projects demonstrating..."
+  }
+]`;
+    const userPrompt = `Candidate Resume:\n${resumeText}\n\nTarget Jobs to evaluate:\n${JSON.stringify(jobsToEvaluate, null, 2)}\n\nCalculate match percentage, matched skills, missing skills, fit badge, and tailoring recommendations for each job. Return ONLY the JSON array.`;
+
+    let result = await executeAiTask('job-match', systemPrompt, userPrompt, { resumeText, jobs: jobsToEvaluate });
+
+    // Guarantee result.data is a valid populated array
+    if (!Array.isArray(result.data) || result.data.length === 0) {
+      result.data = generateRealisticJobMatch(resumeText, jobsToEvaluate);
+    }
+
+    // Non-blocking sync to Supabase cloud database
+    if (Array.isArray(result.data)) {
+      SupabaseService.saveJobMatches(result.data).catch(e => console.warn('Supabase saveJobMatches skipped:', e.message));
+    }
+
     res.json(result);
   } catch (err) {
-    res.status(err.status || 500).json({
-      error: err.message,
-      isBudgetBlocked: Boolean(err.isBudgetBlocked)
+    if (err.isBudgetBlocked) {
+      return res.status(403).json({ error: err.message, isBudgetBlocked: true });
+    }
+    console.warn('Job match fallback activated:', err.message);
+    const jobsToEvaluate = (req.body?.customJobs && req.body.customJobs.length > 0) ? req.body.customJobs : STANDARD_JOBS;
+    const fallbackMatches = generateRealisticJobMatch(req.body?.resumeText || '', jobsToEvaluate);
+    res.json({
+      data: fallbackMatches,
+      usage: { inputTokens: 0, outputTokens: 0, cost: 0, totalTokens: 0 },
+      activeModel: appState.activeModel,
+      executionMode: appState.executionMode,
+      error: null
     });
   }
 });
@@ -880,6 +1032,28 @@ app.post('/api/chat', async (req, res) => {
       error: err.message,
       isBudgetBlocked: Boolean(err.isBudgetBlocked)
     });
+  }
+});
+
+// Supabase connectivity test endpoint
+app.get('/api/supabase/ping', async (req, res) => {
+  try {
+    const result = await SupabaseService.ping();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/{*path}', (req, res, next) => {
+  if (req.path.startsWith('/api')) return next();
+  const distIndex = path.join(__dirname, 'dist', 'index.html');
+  const pubIndex = path.join(__dirname, 'public', 'index.html');
+  const target = fs.existsSync(distIndex) ? distIndex : pubIndex;
+  if (fs.existsSync(target)) {
+    res.sendFile(target);
+  } else {
+    next();
   }
 });
 
