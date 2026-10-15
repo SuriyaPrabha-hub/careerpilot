@@ -149,7 +149,28 @@ function saveState() {
   }
 }
 
+async function syncStateWithSupabase() {
+  if (!SupabaseService.isConfigured()) return;
+  try {
+    const cloudUsage = await SupabaseService.fetchAggregatedUsage();
+    if (cloudUsage && Array.isArray(cloudUsage.history) && cloudUsage.history.length > 0) {
+      if (appState.totalTokens === 0 || cloudUsage.totalTokens >= appState.totalTokens) {
+        appState.totalSpent = cloudUsage.totalSpent;
+        appState.totalInputTokens = cloudUsage.totalInputTokens;
+        appState.totalOutputTokens = cloudUsage.totalOutputTokens;
+        appState.totalTokens = cloudUsage.totalTokens;
+        appState.history = cloudUsage.history;
+        saveState();
+        console.log(`⚡ Usage state synchronized from Supabase Cloud: $${appState.totalSpent.toFixed(4)} (${appState.totalTokens} tokens, ${appState.history.length} transactions)`);
+      }
+    }
+  } catch (err) {
+    console.warn('⚠️ Could not sync usage state from Supabase:', err.message);
+  }
+}
+
 loadState();
+syncStateWithSupabase().catch(e => console.warn('Initial Supabase sync deferred:', e.message));
 
 // Calculate exact request cost based on active Claude model
 function calculateCost(modelKey, inputTokens, outputTokens) {
@@ -738,7 +759,10 @@ How can I help accelerate your engineering career today?`;
 // ==========================================
 
 // 1. Get Telemetry, Models & Budget Status
-app.get('/api/usage', (req, res) => {
+app.get('/api/usage', async (req, res) => {
+  if (appState.totalTokens === 0 && SupabaseService.isConfigured()) {
+    await syncStateWithSupabase().catch(() => {});
+  }
   const remainingBudget = Math.max(0, Number((appState.budgetLimit - appState.totalSpent).toFixed(4)));
   const percentageUsed = Math.min(100, Number(((appState.totalSpent / appState.budgetLimit) * 100).toFixed(1)));
   

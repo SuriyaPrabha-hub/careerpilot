@@ -124,6 +124,74 @@ const SupabaseService = {
     }
   },
 
+  async fetchAggregatedUsage() {
+    if (!this.isConfigured()) return null;
+    try {
+      const { data, error } = await supabase
+        .from('api_usage_logs')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.warn('⚠️ Supabase fetchAggregatedUsage error:', error.message);
+        return null;
+      }
+
+      if (!data || data.length === 0) {
+        return {
+          totalSpent: 0,
+          totalInputTokens: 0,
+          totalOutputTokens: 0,
+          totalTokens: 0,
+          history: []
+        };
+      }
+
+      let totalSpent = 0;
+      let totalInputTokens = 0;
+      let totalOutputTokens = 0;
+      let totalTokens = 0;
+
+      const history = data.map((row, idx) => {
+        const cost = Number(row.cost_usd || 0);
+        const inTok = Number(row.input_tokens || 0);
+        const outTok = Number(row.output_tokens || 0);
+        const tot = Number(row.total_tokens || (inTok + outTok));
+
+        totalSpent += cost;
+        totalInputTokens += inTok;
+        totalOutputTokens += outTok;
+        totalTokens += tot;
+
+        return {
+          id: row.id || `req_cloud_${idx}`,
+          timestamp: row.created_at || new Date().toISOString(),
+          feature: row.feature || 'ai-operation',
+          provider: row.provider || 'claude',
+          model: row.model || 'Claude Sonnet 4.5',
+          executionMode: 'live',
+          inputTokens: inTok,
+          outputTokens: outTok,
+          totalTokens: tot,
+          cost: cost,
+          latencyMs: row.latency_ms || 300,
+          status: row.status || 'SUCCESS'
+        };
+      });
+
+      return {
+        totalSpent: Number(totalSpent.toFixed(6)),
+        totalInputTokens,
+        totalOutputTokens,
+        totalTokens,
+        history
+      };
+    } catch (e) {
+      console.warn('⚠️ Supabase fetchAggregatedUsage exception:', e.message);
+      return null;
+    }
+  },
+
   async ping() {
     if (!this.isConfigured()) return { connected: false, message: 'Supabase not configured' };
     try {
