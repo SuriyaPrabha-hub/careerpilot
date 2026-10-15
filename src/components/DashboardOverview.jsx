@@ -9,7 +9,8 @@ import {
   Zap, 
   Sparkles, 
   Clock, 
-  ShieldCheck 
+  ShieldCheck,
+  FileSpreadsheet
 } from 'lucide-react';
 import { AnalyticsCharts } from './AnalyticsCharts';
 
@@ -17,6 +18,15 @@ export const DashboardOverview = ({ usage, analysisData, matches, onTabChange })
   const topMatch = matches && matches.length > 0 ? matches[0] : null;
   const totalSpent = usage?.totalSpent || 0;
   const budgetLimit = usage?.budgetLimit || 5;
+
+  const handleExportTokens = () => {
+    const a = document.createElement('a');
+    a.href = '/api/usage/export/excel';
+    a.download = `careerpilot_token_usage_${Date.now()}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
 
   return (
     <div>
@@ -27,7 +37,15 @@ export const DashboardOverview = ({ usage, analysisData, matches, onTabChange })
           <p>Holistic telemetry across ATS diagnostic scoring, multi-job alignment, and real-time API spending.</p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button 
+            className="btn btn-outline btn-sm" 
+            onClick={handleExportTokens}
+            title="Download full token usage history and budget metrics as Excel (.xlsx)"
+          >
+            <FileSpreadsheet size={16} />
+            <span>Export Token Excel</span>
+          </button>
           <button className="btn btn-outline btn-sm" onClick={() => onTabChange('tab-resume')}>
             <FileCheck2 size={16} />
             <span>Upload Resume</span>

@@ -50,6 +50,34 @@ const CostDashboard = ({ usage, refreshUsage, showToast, onOpenSettings }) => {
     }
   };
 
+  const handleExportExcel = () => {
+    try {
+      showToast('Generating and downloading Token Usage Excel workbook (.xlsx)...', 'success');
+      const a = document.createElement('a');
+      a.href = '/api/usage/export/excel';
+      a.download = `careerpilot_token_usage_${Date.now()}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch (err) {
+      showToast('Failed to download Excel report: ' + err.message, 'danger');
+    }
+  };
+
+  const handleExportCsv = () => {
+    try {
+      showToast('Downloading Token Usage CSV audit log...', 'success');
+      const a = document.createElement('a');
+      a.href = '/api/usage/export/csv';
+      a.download = `careerpilot_token_usage_${Date.now()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch (err) {
+      showToast('Failed to download CSV: ' + err.message, 'danger');
+    }
+  };
+
   const activeModelDetails = usage?.models?.[usage?.activeModel] || {
     name: 'Claude 3.5 Sonnet',
     inputPerMillion: 3.00,
@@ -203,9 +231,19 @@ const CostDashboard = ({ usage, refreshUsage, showToast, onOpenSettings }) => {
             </h3>
             <p className="card-subtitle">Real-time trace of every AI call, tokens in/out, latency, and cost (Synced with Supabase)</p>
           </div>
-          <button className="btn btn-outline btn-sm" onClick={refreshUsage}>
-            <i className="fa-solid fa-rotate-right"></i> Refresh Log
-          </button>
+          <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button 
+              className="btn btn-outline btn-sm" 
+              onClick={handleExportExcel}
+              style={{ borderColor: 'rgba(16, 185, 129, 0.4)', color: '#10b981', fontWeight: 600 }}
+              title="Download Excel spreadsheet of token usage transactions"
+            >
+              <i className="fa-solid fa-file-excel"></i> Export Excel
+            </button>
+            <button className="btn btn-outline btn-sm" onClick={refreshUsage}>
+              <i className="fa-solid fa-rotate-right"></i> Refresh Log
+            </button>
+          </div>
         </div>
 
         <div className="table-responsive">
