@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   Gauge, 
   DollarSign, 
@@ -13,11 +13,13 @@ import {
   ShieldAlert,
   Plus,
   Download,
-  FileSpreadsheet
+  FileSpreadsheet,
+  CheckCircle2
 } from 'lucide-react';
 import { AnalyticsCharts } from './AnalyticsCharts';
 
 export const CostDashboard = ({ usage, refreshUsage, showToast, onOpenSettings }) => {
+  const [deduping, setDeduping] = useState(false);
   const isBlocked = (usage?.totalSpent || 0) >= (usage?.budgetLimit || 5);
   const percentUsed = usage?.percentageUsed || 0;
 
@@ -69,6 +71,25 @@ export const CostDashboard = ({ usage, refreshUsage, showToast, onOpenSettings }
     }
   };
 
+  const handleDeduplicate = async () => {
+    setDeduping(true);
+    try {
+      showToast('Scanning audit logs and cleaning duplicate telemetry from Supabase...', 'info');
+      const res = await fetch('/api/usage/deduplicate', { method: 'POST' });
+      const data = await res.json();
+      await refreshUsage();
+      if (data.removedDuplicates > 0) {
+        showToast(`Deduplicated successfully! Removed ${data.removedDuplicates} duplicate logs. Accurate cost: $${Number(data.totalSpent).toFixed(4)}`, 'success');
+      } else {
+        showToast(`Audit log is already 100% clean! Accurate cost: $${Number(data.totalSpent).toFixed(4)}`, 'success');
+      }
+    } catch (e) {
+      showToast('Deduplication failed: ' + e.message, 'danger');
+    } finally {
+      setDeduping(false);
+    }
+  };
+
   const handleExportExcel = () => {
     try {
       showToast('Generating and downloading Token Usage Excel workbook (.xlsx)...', 'success');
@@ -112,6 +133,16 @@ export const CostDashboard = ({ usage, refreshUsage, showToast, onOpenSettings }
         </div>
 
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button 
+            className="btn btn-outline"
+            onClick={handleDeduplicate}
+            disabled={deduping}
+            style={{ borderColor: 'var(--accent-hover)', color: 'var(--accent-hover)' }}
+            title="Recalculate exact total cost and remove any duplicate API logs"
+          >
+            <RotateCcw size={15} style={{ animation: deduping ? 'spin 1s linear infinite' : 'none' }} />
+            <span>{deduping ? 'Recalculating...' : 'Recalculate & Clean Duplicates'}</span>
+          </button>
           <button 
             className="btn btn-primary"
             onClick={handleExportExcel}

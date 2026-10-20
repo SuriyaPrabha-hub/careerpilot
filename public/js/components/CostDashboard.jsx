@@ -50,6 +50,22 @@ const CostDashboard = ({ usage, refreshUsage, showToast, onOpenSettings }) => {
     }
   };
 
+  const handleDeduplicate = async () => {
+    try {
+      showToast('Cleaning duplicate telemetry from Supabase...', 'info');
+      const res = await fetch('/api/usage/deduplicate', { method: 'POST' });
+      const data = await res.json();
+      await refreshUsage();
+      if (data.removedDuplicates > 0) {
+        showToast(`Deduplicated: removed ${data.removedDuplicates} duplicate entries. Accurate cost: $${Number(data.totalSpent).toFixed(4)}`, 'success');
+      } else {
+        showToast(`Audit log is already 100% clean! Accurate cost: $${Number(data.totalSpent).toFixed(4)}`, 'success');
+      }
+    } catch (e) {
+      showToast('Deduplication failed: ' + e.message, 'danger');
+    }
+  };
+
   const handleExportExcel = () => {
     try {
       showToast('Generating and downloading Token Usage Excel workbook (.xlsx)...', 'success');
@@ -232,6 +248,14 @@ const CostDashboard = ({ usage, refreshUsage, showToast, onOpenSettings }) => {
             <p className="card-subtitle">Real-time trace of every AI call, tokens in/out, latency, and cost (Synced with Supabase)</p>
           </div>
           <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button 
+              className="btn btn-outline btn-sm" 
+              onClick={handleDeduplicate}
+              style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}
+              title="Recalculate exact total cost and remove duplicate logs"
+            >
+              <i className="fa-solid fa-broom"></i> Recalculate & Clean
+            </button>
             <button 
               className="btn btn-outline btn-sm" 
               onClick={handleExportExcel}

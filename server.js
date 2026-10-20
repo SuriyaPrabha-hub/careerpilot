@@ -60,7 +60,7 @@ const CLAUDE_MODELS = {
   },
   'claude-3-5-sonnet-20241022': {
     id: 'claude-3-5-sonnet-20241022',
-    name: 'Claude Sonnet 4.5',
+    name: 'Claude 3.5 Sonnet',
     tier: 'Flagship & Recommended',
     inputPerMillion: 3.00,
     outputPerMillion: 15.00,
@@ -69,16 +69,16 @@ const CLAUDE_MODELS = {
   },
   'claude-3-haiku-20240307': {
     id: 'claude-3-haiku-20240307',
-    name: 'Claude Haiku 4.5',
+    name: 'Claude 3 Haiku',
     tier: 'Ultra Low-Cost & Fast',
-    inputPerMillion: 0.80,
-    outputPerMillion: 4.00,
+    inputPerMillion: 0.25,
+    outputPerMillion: 1.25,
     speed: 'Fastest',
     contextWindow: '200k'
   },
   'claude-3-opus-20240229': {
     id: 'claude-3-opus-20240229',
-    name: 'Claude Opus 4.5',
+    name: 'Claude 3 Opus',
     tier: 'Deep Reasoning & Architecture',
     inputPerMillion: 15.00,
     outputPerMillion: 75.00,
@@ -153,16 +153,14 @@ async function syncStateWithSupabase() {
   if (!SupabaseService.isConfigured()) return;
   try {
     const cloudUsage = await SupabaseService.fetchAggregatedUsage();
-    if (cloudUsage && Array.isArray(cloudUsage.history) && cloudUsage.history.length > 0) {
-      if (appState.totalTokens === 0 || cloudUsage.totalTokens >= appState.totalTokens) {
-        appState.totalSpent = cloudUsage.totalSpent;
-        appState.totalInputTokens = cloudUsage.totalInputTokens;
-        appState.totalOutputTokens = cloudUsage.totalOutputTokens;
-        appState.totalTokens = cloudUsage.totalTokens;
-        appState.history = cloudUsage.history;
-        saveState();
-        console.log(`⚡ Usage state synchronized from Supabase Cloud: $${appState.totalSpent.toFixed(4)} (${appState.totalTokens} tokens, ${appState.history.length} transactions)`);
-      }
+    if (cloudUsage && Array.isArray(cloudUsage.history)) {
+      appState.totalSpent = cloudUsage.totalSpent;
+      appState.totalInputTokens = cloudUsage.totalInputTokens;
+      appState.totalOutputTokens = cloudUsage.totalOutputTokens;
+      appState.totalTokens = cloudUsage.totalTokens;
+      appState.history = cloudUsage.history;
+      saveState();
+      console.log(`⚡ Usage state synchronized from Supabase Cloud: $${appState.totalSpent.toFixed(4)} (${appState.totalTokens} tokens, ${appState.history.length} transactions)`);
     }
   } catch (err) {
     console.warn('⚠️ Could not sync usage state from Supabase:', err.message);
@@ -1052,14 +1050,75 @@ app.post('/api/config/model', (req, res) => {
 });
 
 // 3. Reset Budget & Telemetry
-app.post('/api/usage/reset', (req, res) => {
+app.post('/api/usage/reset', async (req, res) => {
   appState.totalSpent = 0.0000;
   appState.totalInputTokens = 0;
   appState.totalOutputTokens = 0;
   appState.totalTokens = 0;
   appState.history = [];
   saveState();
+  if (SupabaseService.isConfigured()) {
+    await SupabaseService.clearApiLogs().catch(e => console.warn('Supabase clearApiLogs warning:', e.message));
+  }
   res.json({ success: true, message: 'API usage and token spending reset to $0.00' });
+});
+
+// 3b. Deduplicate API Usage Logs in Supabase & Recalculate Accurate Telemetry
+app.post('/api/usage/deduplicate', async (req, res) => {
+  try {
+    let result = { success: true, removedCount: 0 };
+    if (SupabaseService.isConfigured()) {
+      result = await SupabaseService.deduplicateApiUsageLogs();
+      const cloudUsage = await SupabaseService.fetchAggregatedUsage();
+      if (cloudUsage) {
+        appState.totalSpent = cloudUsage.totalSpent;
+        appState.totalInputTokens = cloudUsage.totalInputTokens;
+        appState.totalOutputTokens = cloudUsage.totalOutputTokens;
+        appState.totalTokens = cloudUsage.totalTokens;
+        appState.history = cloudUsage.history;
+        saveState();
+      }
+    } else {
+      // Local deduplication if running in cache mode
+      const seen = new Set();
+      const cleanHistory = [];
+      let totalSpent = 0;
+      let totalInputTokens = 0;
+      let totalOutputTokens = 0;
+      let totalTokens = 0;
+
+      for (const item of appState.history) {
+        const fp = `${item.timestamp}|${item.feature}|${item.inputTokens}|${item.outputTokens}|${Number(item.cost || 0).toFixed(6)}`;
+        if (seen.has(fp)) continue;
+        seen.add(fp);
+        cleanHistory.push(item);
+        totalSpent += Number(item.cost || 0);
+        totalInputTokens += Number(item.inputTokens || 0);
+        totalOutputTokens += Number(item.outputTokens || 0);
+        totalTokens += Number(item.totalTokens || 0);
+      }
+
+      const removed = appState.history.length - cleanHistory.length;
+      appState.history = cleanHistory;
+      appState.totalSpent = Number(totalSpent.toFixed(6));
+      appState.totalInputTokens = totalInputTokens;
+      appState.totalOutputTokens = totalOutputTokens;
+      appState.totalTokens = totalTokens;
+      saveState();
+      result.removedCount = removed;
+    }
+
+    res.json({
+      success: true,
+      removedDuplicates: result.removedCount || 0,
+      totalSpent: appState.totalSpent,
+      totalTokens: appState.totalTokens,
+      remainingBudget: Math.max(0, Number((appState.budgetLimit - appState.totalSpent).toFixed(4))),
+      message: `Cleaned ${result.removedCount || 0} duplicate entries. Accurate total spent: $${appState.totalSpent.toFixed(4)}`
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to deduplicate usage logs: ' + err.message });
+  }
 });
 
 // 4. Simulate Usage for Budget Testing

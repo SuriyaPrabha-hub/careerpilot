@@ -152,20 +152,32 @@ const SupabaseService = {
       let totalOutputTokens = 0;
       let totalTokens = 0;
 
-      const history = data.map((row, idx) => {
+      const seen = new Set();
+      const history = [];
+
+      for (let idx = 0; idx < data.length; idx++) {
+        const row = data[idx];
         const cost = Number(row.cost_usd || 0);
         const inTok = Number(row.input_tokens || 0);
         const outTok = Number(row.output_tokens || 0);
         const tot = Number(row.total_tokens || (inTok + outTok));
+        const ts = row.created_at || '';
+
+        // Deduplication fingerprint: prevents double-counting if a request was logged twice
+        const fingerprint = `${ts}|${row.feature}|${inTok}|${outTok}|${cost.toFixed(6)}`;
+        if (seen.has(fingerprint)) {
+          continue;
+        }
+        seen.add(fingerprint);
 
         totalSpent += cost;
         totalInputTokens += inTok;
         totalOutputTokens += outTok;
         totalTokens += tot;
 
-        return {
+        history.push({
           id: row.id || `req_cloud_${idx}`,
-          timestamp: row.created_at || new Date().toISOString(),
+          timestamp: ts || new Date().toISOString(),
           feature: row.feature || 'ai-operation',
           provider: row.provider || 'claude',
           model: row.model || 'Claude Sonnet 4.5',
@@ -176,8 +188,8 @@ const SupabaseService = {
           cost: cost,
           latencyMs: row.latency_ms || 300,
           status: row.status || 'SUCCESS'
-        };
-      });
+        });
+      }
 
       return {
         totalSpent: Number(totalSpent.toFixed(6)),
@@ -189,6 +201,58 @@ const SupabaseService = {
     } catch (e) {
       console.warn('⚠️ Supabase fetchAggregatedUsage exception:', e.message);
       return null;
+    }
+  },
+
+  async deduplicateApiUsageLogs() {
+    if (!this.isConfigured()) return { success: false, message: 'Supabase not configured' };
+    try {
+      const { data, error } = await supabase
+        .from('api_usage_logs')
+        .select('id, created_at, feature, input_tokens, output_tokens, cost_usd')
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      if (!data || data.length === 0) return { success: true, removedCount: 0 };
+
+      const seen = new Set();
+      const duplicateIds = [];
+
+      for (const row of data) {
+        const fp = `${row.created_at}|${row.feature}|${row.input_tokens}|${row.output_tokens}|${Number(row.cost_usd || 0).toFixed(6)}`;
+        if (seen.has(fp)) {
+          duplicateIds.push(row.id);
+        } else {
+          seen.add(fp);
+        }
+      }
+
+      if (duplicateIds.length > 0) {
+        const { error: delError } = await supabase
+          .from('api_usage_logs')
+          .delete()
+          .in('id', duplicateIds);
+
+        if (delError) throw delError;
+      }
+
+      return { success: true, removedCount: duplicateIds.length };
+    } catch (e) {
+      console.warn('⚠️ Supabase deduplicateApiUsageLogs error:', e.message);
+      return { success: false, error: e.message };
+    }
+  },
+
+  async clearApiLogs() {
+    if (!this.isConfigured()) return { success: false, message: 'Supabase not configured' };
+    try {
+      const { error } = await supabase
+        .from('api_usage_logs')
+        .delete()
+        .neq('id', '00000000-0000-0000-0000-000000000000');
+      return { success: !error, error: error?.message };
+    } catch (e) {
+      return { success: false, error: e.message };
     }
   },
 
