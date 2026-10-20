@@ -67,6 +67,10 @@
 - Automatic persistence of token logs, resume scans, job matching, and interview histories into Supabase Cloud PostgreSQL.
 - Hybrid architecture with local caching fallback so the app continues operating without interruption during network disconnects.
 
+### 8. Telemetry Deduplication & Cost Recalculation Engine (`/api/usage/deduplicate`)
+- Dynamic fingerprinting by `(timestamp + feature + input_tokens + output_tokens + cost)` prevents phantom double-billing from network retries.
+- 1-click **"Recalculate & Clean Duplicates"** button directly on the dashboard to purge duplicate records from Supabase Cloud.
+
 ---
 
 ## 🛡️ Technical Core: $5 Budget Protection & Calculation Engine
@@ -84,6 +88,7 @@ $$\text{Remaining Budget} = \max(0, \$5.0000 - \text{Total Spent})$$
 | AI Provider / Model | Input Rate (per 1M tokens) | Output Rate (per 1M tokens) | Tier |
 | :--- | :--- | :--- | :--- |
 | **Claude Sonnet 4.5** (Default) | **$3.00** ($0.00000300/token) | **$15.00** ($0.00001500/token) | Flagship & Recommended |
+| **Claude 3 Haiku** | **$0.25** ($0.00000025/token) | **$1.25** ($0.00000125/token) | Ultra Economy (12x Cheaper) |
 | **Claude Haiku 4.5** | **$0.80** ($0.00000080/token) | **$4.00** ($0.00000400/token) | Ultra Low-Cost & Fast |
 | **Claude Opus 4.5** | **$15.00** ($0.00001500/token) | **$75.00** ($0.00007500/token) | Deep Reasoning |
 
